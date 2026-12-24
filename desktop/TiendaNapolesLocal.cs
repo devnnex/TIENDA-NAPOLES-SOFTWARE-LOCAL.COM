@@ -78,7 +78,7 @@ internal static class TiendaNapolesLocal
                 @"Software\Microsoft\Windows\CurrentVersion\Uninstall\TiendaNapolesLocal"))
             {
                 key.SetValue("DisplayName", Product);
-                key.SetValue("DisplayVersion", "1.0.0");
+                key.SetValue("DisplayVersion", "1.0.1");
                 key.SetValue("Publisher", "Tienda Nápoles");
                 key.SetValue("InstallLocation", Programs);
                 key.SetValue("UninstallString", "\"" + target + "\" --uninstall");
@@ -86,7 +86,18 @@ internal static class TiendaNapolesLocal
                 key.SetValue("NoRepair", 1, Microsoft.Win32.RegistryValueKind.DWord);
             }
             Directory.CreateDirectory(Data);
-            Process.Start(new ProcessStartInfo(target) { UseShellExecute = true });
+            using (Process installedApp = Process.Start(
+                new ProcessStartInfo(target) { UseShellExecute = true }))
+            {
+                if (installedApp == null)
+                    throw new InvalidOperationException("Windows no inició la aplicación instalada.");
+                try { installedApp.WaitForInputIdle(15000); }
+                catch (InvalidOperationException) { }
+                installedApp.Refresh();
+                if (installedApp.HasExited)
+                    throw new InvalidOperationException(
+                        "La aplicación se cerró durante el inicio. Comprueba que Microsoft Edge WebView2 Runtime esté instalado.");
+            }
         }
         catch (Exception error)
         {

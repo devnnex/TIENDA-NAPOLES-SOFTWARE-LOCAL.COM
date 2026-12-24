@@ -7,12 +7,13 @@ $ErrorActionPreference = "Stop"
 $root = (Resolve-Path (Join-Path $PSScriptRoot "..")).Path
 $compiler = Join-Path $env:WINDIR "Microsoft.NET\Framework64\v4.0.30319\csc.exe"
 $webViewLib = Join-Path $WebView2Sdk "lib\net462"
+$webViewCore = Join-Path $webViewLib "Microsoft.Web.WebView2.Core.dll"
+$webViewForms = Join-Path $webViewLib "Microsoft.Web.WebView2.WinForms.dll"
 $webViewLoader = Join-Path $WebView2Sdk "runtimes\win-x64\native\WebView2Loader.dll"
 if (-not (Test-Path -LiteralPath $webViewLoader)) {
     $webViewLoader = Join-Path $WebView2Sdk "build\native\x64\WebView2Loader.dll"
 }
-$required = @($compiler, (Join-Path $webViewLib "Microsoft.Web.WebView2.Core.dll"),
-    (Join-Path $webViewLib "Microsoft.Web.WebView2.WinForms.dll"), $webViewLoader)
+$required = @($compiler, $webViewCore, $webViewForms, $webViewLoader)
 foreach ($path in $required) {
     if (-not (Test-Path -LiteralPath $path)) { throw "Falta un componente de compilación: $path" }
 }
@@ -34,6 +35,8 @@ foreach ($directory in @("images", "sound", "vendor")) {
     Copy-Item -LiteralPath (Join-Path $root $directory) -Destination $stage -Recurse
 }
 Copy-Item -LiteralPath $webViewLoader -Destination (Join-Path $stage "WebView2Loader.dll")
+Copy-Item -LiteralPath $webViewCore -Destination (Join-Path $stage "Microsoft.Web.WebView2.Core.dll")
+Copy-Item -LiteralPath $webViewForms -Destination (Join-Path $stage "Microsoft.Web.WebView2.WinForms.dll")
 if (Test-Path -LiteralPath $bundle) { Remove-Item -LiteralPath $bundle -Force }
 Compress-Archive -Path (Join-Path $stage "*") -DestinationPath $bundle -CompressionLevel Optimal
 
@@ -47,11 +50,14 @@ $references = @(
     "System.dll", "System.Core.dll", "System.Drawing.dll", "System.Windows.Forms.dll",
     "System.IO.Compression.dll", "System.IO.Compression.FileSystem.dll",
     "System.Web.Extensions.dll", "Microsoft.CSharp.dll",
-    (Join-Path $webViewLib "Microsoft.Web.WebView2.Core.dll"),
-    (Join-Path $webViewLib "Microsoft.Web.WebView2.WinForms.dll")
+    $webViewCore,
+    $webViewForms
 )
+$manifest = Join-Path $PSScriptRoot "..\desktop\TiendaNapolesLocal.manifest"
+if (-not (Test-Path -LiteralPath $manifest)) { throw "Falta el manifiesto de Windows: $manifest" }
 $arguments = @("/nologo", "/target:winexe", "/platform:x64", "/optimize+", "/debug-",
-    "/win32icon:$root\tienda-napoles.ico", "/out:$output", "/resource:$bundle,napoles_bundle.zip")
+    "/win32icon:$root\tienda-napoles.ico", "/win32manifest:$manifest",
+    "/out:$output", "/resource:$bundle,napoles_bundle.zip")
 foreach ($reference in $references) { $arguments += "/reference:$reference" }
 $arguments += $source
 & $compiler @arguments
