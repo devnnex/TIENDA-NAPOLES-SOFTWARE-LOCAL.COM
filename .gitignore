@@ -1,0 +1,4 @@
+dist/
+packaging/.build/
+packaging/*.zip
+desktop/*.exe

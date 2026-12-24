@@ -1,0 +1,924 @@
+<!DOCTYPE html>
+<html lang="es">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="theme-color" content="#f05a28" id="pwaThemeColor">
+    <meta name="mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-status-bar-style" content="default">
+    <title>Admin - Servicio a la mesa</title>
+    <link rel="manifest" href="manifest.webmanifest" id="appManifest" type="application/manifest+json">
+    <link rel="icon" href="pwa-icon.svg" id="appFavicon" type="image/svg+xml">
+    <link rel="apple-touch-icon" href="pwa-icon.svg" id="appleTouchIcon">
+    <link rel="stylesheet" href="style.css?v=20261214-sale-consumption-time-v1">
+    <link rel="stylesheet" href="menu-cards.css?v=20261019-visual-details-v1">
+    <script defer src="vendor/supabase-js.min.js"></script>
+    <script defer src="local-store.js?v=1"></script>
+    <script defer src="local-import.js?v=1"></script>
+    <script defer src="local-pos.js?v=1"></script>
+    <script defer src="local-report.js?v=1"></script>
+  </head>
+  <body data-page="admin">
+    <audio id="alarmAudio" src="sound/alarm.mp3" preload="auto"></audio>
+
+    <section class="admin-login" id="adminLogin">
+      <form class="admin-login-card" id="loginForm">
+        <img class="admin-login-logo" src="tienda-napoles.ico" alt="Tienda Nápoles">
+        <i data-lucide="shield-check"></i>
+        <span class="eyebrow">Acceso operativo</span>
+        <h1>Iniciar sesion</h1>
+        <p id="loginIntro">Ingresa con tu usuario y PIN personal.</p>
+        <div id="loginCredentials">
+          <label>Usuario<input name="username" type="text" autocomplete="username" required></label>
+          <label>PIN<input name="pin" type="password" inputmode="numeric" autocomplete="current-password" required></label>
+        </div>
+        <div id="initialAdminCredentials" hidden>
+          <label>Nombre completo<input name="initialFullName" type="text" autocomplete="name" disabled></label>
+          <label>Usuario<input name="initialUsername" type="text" autocomplete="username" disabled></label>
+          <label>PIN<input name="initialPin" type="password" inputmode="numeric" autocomplete="new-password" disabled></label>
+        </div>
+        <button class="primary" type="submit" id="loginSubmit"><i data-lucide="log-in"></i> Entrar</button>
+        <small id="loginError" role="alert"></small>
+      </form>
+    </section>
+
+    <aside class="admin-sidebar">
+      <div class="brand-lockup">
+        <span class="js-brand-logo"></span>
+        <div>
+          <strong class="js-business-name" data-software-label>Restaurante SOFTWARE</strong>
+          <span>Panel operativo</span>
+        </div>
+      </div>
+      <nav>
+        <a href="#dashboard" class="dashboard-nav-link" data-admin-only><i data-lucide="layout-dashboard"></i> Inicio <span class="nav-request-badge" id="navRequestBadge" role="status" aria-label="Solicitudes pendientes" hidden>0</span></a>
+        <a href="#service"><i data-lucide="scan-line"></i> Venta individual</a>
+        <a href="#accounts"><i data-lucide="receipt-text"></i> Cuentas</a>
+        <a href="#tips" class="tips-nav-link" data-tip-feature hidden><i data-lucide="hand-coins"></i> Propinas</a>
+        <a href="#inventory" data-admin-only><i data-lucide="boxes"></i> Inventario</a>
+        <a href="#movements" data-admin-only><i data-lucide="arrow-left-right"></i> Movimientos</a>
+        <a href="#income" data-admin-only><i data-lucide="circle-dollar-sign"></i> Ventas</a>
+        <a href="#assistant" data-admin-only><i data-lucide="sparkles"></i> Asistente IA</a>
+        <a href="#menu" data-admin-only><i data-lucide="layout-grid"></i> Mesas</a>
+        <a href="#users" data-admin-only><i data-lucide="users"></i> Usuarios</a>
+        <a href="#brand" data-admin-only><i data-lucide="paintbrush"></i> Marca</a>
+      </nav>
+      <div class="sound-box">
+        <button class="ghost" id="enableSound" type="button"><i data-lucide="volume-2"></i> Activar alarma</button>
+        <span id="soundHint">Toca aqui para permitir el sonido de las alertas.</span>
+      </div>
+      <div class="operator-box">
+        <div class="operator-identity">
+          <span class="operator-avatar" id="currentUserInitials" aria-hidden="true">TN</span>
+          <div>
+            <strong id="currentUserName">Sin sesión</strong>
+            <span id="currentUserRole">Usuario</span>
+          </div>
+        </div>
+        <button class="operator-logout" id="logoutButton" type="button"><i data-lucide="log-out"></i> Cerrar sesión</button>
+      </div>
+    </aside>
+
+    <main class="admin-app">
+      <header class="admin-header" id="dashboard" data-admin-section="dashboard">
+        <div>
+          <span class="eyebrow">Centro de mando</span>
+          <h1 class="js-business-name" data-software-label>Restaurante SOFTWARE</h1>
+          <p class="js-business-subtitle">Gestiona solicitudes, mesas, menu y cuentas.</p>
+          <span class="live-status" id="realtimeStatus"><i data-lucide="wifi"></i> Conectando en vivo</span>
+          <span class="live-status sync-status is-offline" id="globalSyncStatus" role="status" aria-live="polite" hidden></span>
+          <span class="live-status live" id="softwareStatus" role="status"><i data-lucide="circle-check"></i> Usando el software</span>
+        </div>
+        <div class="admin-header-actions">
+          <button class="primary" id="openBarcodeSale" type="button"><i data-lucide="scan-barcode"></i> Vender con código de barras</button>
+          <button class="ghost" id="openCashDrawer" type="button"><i data-lucide="archive-restore"></i> Abrir caja</button>
+          <button class="ghost" id="configureCashDrawer" type="button" aria-label="Configurar cajón de caja" title="Configurar cajón de caja"><i data-lucide="settings-2"></i></button>
+        </div>
+      </header>
+
+      <section class="metrics-grid" data-admin-section="dashboard">
+        <article class="metric-card"><span>Mesas</span><strong id="metricTables">0</strong></article>
+        <article class="metric-card urgent"><span>Llamados</span><strong id="metricAlerts">0</strong></article>
+        <article class="metric-card"><span>Cuentas</span><strong id="metricOpen">0</strong></article>
+        <article class="metric-card metric-open-balance"><div class="metric-label-row"><span>Abierto</span><button class="metric-balance-toggle" id="toggleOpenBalance" type="button" aria-label="Ocultar saldo abierto" aria-controls="metricSales" aria-pressed="false" title="Ocultar saldo abierto"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12Z"/><circle cx="12" cy="12" r="3"/></svg></button></div><strong id="metricSales">$0</strong></article>
+      </section>
+
+      <section class="admin-grid" data-admin-section="dashboard">
+        <div class="panel">
+          <div class="section-head">
+            <div>
+              <span class="eyebrow">Alarma</span>
+              <h2>Solicitudes activas</h2>
+            </div>
+            <label class="alert-filter">
+              <span>Filtrar</span>
+              <select id="alertFilter" aria-label="Filtrar solicitudes">
+                <option value="all">Todas</option>
+                <option value="waiter">Mesero</option>
+                <option value="bill">Cuenta</option>
+                <option value="song">Canciones</option>
+                <option value="chat">Chat / pedido</option>
+              </select>
+            </label>
+          </div>
+          <div class="alerts-panel" id="alertsPanel"></div>
+        </div>
+
+        <div class="panel dashboard-tables-panel">
+          <div class="section-head">
+            <div>
+              <div class="dashboard-table-heading-top">
+                <span class="eyebrow">Salon</span>
+                <label class="dashboard-table-search"><i data-lucide="search"></i><input id="dashboardTableSearch" type="search" autocomplete="off" placeholder="Buscar M1 o M 1" aria-label="Buscar mesa o terraza en inicio"></label>
+              </div>
+              <h2>Estado de mesas</h2>
+            </div>
+            <div class="dashboard-table-filters">
+              <label class="table-zone-filter">Mostrar
+                <select id="dashboardTableZoneFilter" aria-label="Filtrar mesas del inicio por ubicación">
+                  <option value="all">Todas</option>
+                  <option value="outdoor">Afuera</option>
+                  <option value="indoor">Adentro</option>
+                </select>
+              </label>
+              <label class="table-zone-filter">Tipo
+                <select id="dashboardTableGroupFilter" aria-label="Filtrar mesas del inicio por nombre"><option value="all">Todos los nombres</option></select>
+              </label>
+            </div>
+          </div>
+          <div class="tables-grid" id="tablesGrid"></div>
+        </div>
+      </section>
+
+      <section class="panel" id="brand" data-admin-section="brand" data-admin-only>
+        <div class="section-head">
+          <div>
+            <span class="eyebrow">Personalizacion</span>
+            <h2>Marca del negocio</h2>
+          </div>
+        </div>
+        <form class="form-grid" id="businessForm">
+          <label>Nombre<input name="business_name" type="text" placeholder="Oscar's Parrilla"></label>
+          <label>Subtitulo<input name="subtitle" type="text" placeholder="Parrilla, bebidas y servicio rapido"></label>
+          <label>Color<input name="accent_color" type="color" value="#f05a28"></label>
+          <label>Moneda<input name="currency" type="text" value="COP" readonly aria-readonly="true"></label>
+          <input name="logo_url" type="hidden">
+          <label class="upload-field" data-upload-box="logo_url">
+            <input type="file" accept="image/*" data-upload="logo_url">
+            <span><i data-lucide="image-up"></i> Logo</span>
+            <small data-upload-status="logo_url">Seleccionar imagen</small>
+          </label>
+          <input name="cover_url" type="hidden">
+          <label class="upload-field" data-upload-box="cover_url">
+            <input type="file" accept="image/*" data-upload="cover_url">
+            <span><i data-lucide="image-up"></i> Portada</span>
+            <small data-upload-status="cover_url">Seleccionar imagen</small>
+          </label>
+          <div class="brand-save-actions"><button class="primary form-submit" id="saveBusinessBrand" type="submit"><i data-lucide="save"></i> Guardar marca</button></div>
+          <div class="tip-setting-card wide">
+            <div class="tip-setting-copy"><span class="tip-setting-icon"><i data-lucide="receipt-text"></i></span><div><strong>Ver cuenta para clientes</strong><small>Activa esta opción para que el cliente consulte su consumo. Apágala si llevas las cuentas en tarjetas físicas.</small></div></div>
+            <label class="modern-switch"><input name="client_bill_enabled" type="checkbox" role="switch" checked aria-label="Mostrar Ver cuenta a los clientes"><span aria-hidden="true"></span></label>
+            <small class="tip-setting-status" id="clientBillSettingStatus"></small>
+          </div>
+          <div class="tip-setting-card wide">
+            <div class="tip-setting-copy">
+              <span class="tip-setting-icon"><i data-lucide="hand-coins"></i></span>
+              <div><strong>Propina voluntaria</strong><small>Al activarla, se mostrará como opción en cuentas, pre-cuentas y cobros.</small></div>
+            </div>
+            <label class="modern-switch" title="Propina">
+              <input name="tips_enabled" type="checkbox" role="switch" aria-label="Activar propina voluntaria">
+              <span aria-hidden="true"></span>
+            </label>
+            <label class="tip-percentage-field">Porcentaje
+              <span><input name="tip_percentage" type="number" min="1" max="100" step="1" inputmode="numeric" value="10" aria-label="Porcentaje de propina"><strong>%</strong></span>
+            </label>
+            <small class="tip-setting-status" id="tipSettingStatus">Configura el porcentaje y enciende el switch para aplicarlo.</small>
+          </div>
+          <div class="tip-setting-card qr-regeneration-card wide">
+            <div class="tip-setting-copy">
+              <span class="tip-setting-icon"><i data-lucide="qr-code"></i></span>
+              <div><strong>Regenerar códigos QR</strong><small>Desactivado por seguridad. Habilítalo aquí solo cuando necesites reemplazar un QR impreso en esta aplicación.</small></div>
+            </div>
+            <label class="modern-switch" title="Permitir regenerar QR en esta aplicación">
+              <input name="qr_regeneration_enabled" type="checkbox" role="switch" aria-label="Permitir regenerar códigos QR en esta aplicación">
+              <span aria-hidden="true"></span>
+            </label>
+          </div>
+          <div class="table-zone-setting-card wide">
+            <div class="table-zone-setting-head">
+              <span class="table-zone-setting-icon"><i data-lucide="map-pinned"></i></span>
+              <div><strong>Mesas de afuera</strong><small>Márcalas una por una o selecciona un rango. Se verán azules cuando estén libres y conservarán un borde azul cuando tengan consumo.</small></div>
+            </div>
+            <div class="table-zone-range">
+              <label>Desde<select id="outdoorTableFrom" aria-label="Primera mesa del rango"></select></label>
+              <label>Hasta<select id="outdoorTableTo" aria-label="Última mesa del rango"></select></label>
+              <div class="table-zone-range-actions">
+                <button class="ghost" id="selectOutdoorRange" type="button"><i data-lucide="tree-pine"></i> Afuera</button>
+                <button class="ghost" id="clearOutdoorRange" type="button"><i data-lucide="house"></i> Adentro</button>
+              </div>
+            </div>
+            <div class="outdoor-table-selector" id="outdoorTableSelector" aria-label="Seleccionar mesas de afuera"></div>
+            <div class="table-zone-setting-footer"><small class="table-zone-setting-status" id="tableZoneSettingStatus">Las mesas no marcadas se consideran mesas de adentro.</small><button class="primary" id="saveOutdoorTableZones" type="submit"><i data-lucide="save"></i> Guardar mesas de afuera</button></div>
+          </div>
+
+        </form>
+      </section>
+
+      <section class="admin-grid menu-workbench menu-workbench-full" id="menu" data-admin-section="menu" data-admin-only>
+        <div class="panel menu-tool-card">
+          <div class="section-head">
+            <div>
+              <span class="eyebrow">Mesas</span>
+              <h2>QR y salon</h2>
+            </div>
+            <span class="tool-chip"><i data-lucide="qr-code"></i> QR seguro</span>
+          </div>
+          <form class="compact-form menu-form" id="tableForm">
+            <input type="hidden" name="table_id">
+            <label>Numero<input name="table_number" type="number" min="1" placeholder="1"></label>
+            <label>Nombre<input name="table_name" type="text" placeholder="TERRAZA 1" autocapitalize="characters"></label>
+            <div class="generated-qr-card wide">
+              <div class="qr-preview" id="qrPreview"></div>
+              <div>
+                <strong>QR generado por el sistema</strong>
+                <span id="qrPreviewLink">Define el numero de mesa para generar el enlace exacto.</span>
+              </div>
+            </div>
+            <label class="check"><input name="is_active" type="checkbox" checked> Activa</label>
+            <button class="primary" type="submit"><i data-lucide="save"></i> Guardar mesa</button>
+          </form>
+          <div class="qr-batch-panel" id="qrBatchPanel">
+            <div class="qr-batch-copy">
+              <span class="eyebrow">Impresion profesional</span>
+              <strong>QR identificados de 9 x 9 cm</strong>
+              <small>Selecciona las mesas y descarga un PDF listo para imprimir y recortar.</small>
+            </div>
+            <div class="qr-batch-actions">
+              <span class="qr-selection-count" id="qrSelectionCount" aria-live="polite">0 seleccionadas</span>
+              <button class="ghost small" id="selectAllTableQrs" type="button">Seleccionar todas</button>
+              <button class="ghost small" id="clearTableQrs" type="button">Limpiar</button>
+              <button class="primary" id="downloadSelectedQrs" type="button" disabled>
+                <i data-lucide="file-down"></i> Descargar PDF
+              </button>
+            </div>
+          </div>
+          <div class="table-manager-filters">
+            <label class="table-zone-filter">Filtrar nombre
+              <select id="tableManagerGroupFilter" aria-label="Filtrar mesas y terrazas para imprimir QR"><option value="all">Todos los nombres</option></select>
+            </label>
+            <label class="table-manager-search">Buscar mesa
+              <span><i data-lucide="search"></i><input id="tableManagerSearch" type="search" autocomplete="off" placeholder="Número o nombre de la mesa"></span>
+            </label>
+          </div>
+          <div class="manager-list" id="tableManagerList"></div>
+        </div>
+
+        <!--
+        <div class="panel menu-tool-card">
+          <div class="section-head">
+            <div>
+              <span class="eyebrow">Categorias</span>
+              <h2>Organizacion</h2>
+            </div>
+            <span class="tool-chip"><i data-lucide="tags"></i> Grupos</span>
+          </div>
+          <form class="compact-form menu-form" id="categoryForm">
+            <input type="hidden" name="category_id">
+            <label>Nombre<input name="category_name" placeholder="Hamburguesas"></label>
+            <label>Orden<input name="category_sort" type="number" value="0"></label>
+            <label class="check"><input name="category_active" type="checkbox" checked> Visible</label>
+            <button class="primary" type="submit"><i data-lucide="save"></i> Guardar categoria</button>
+          </form>
+          <div class="manager-list" id="categoryList"></div>
+        </div>
+        -->
+      </section>
+
+      <!--
+      <section class="panel menu-products-panel" data-admin-section="menu">
+        <div class="section-head">
+          <div>
+            <span class="eyebrow">Productos</span>
+            <h2>Menu elegante</h2>
+          </div>
+          <span class="tool-chip"><i data-lucide="chef-hat"></i> Carta</span>
+        </div>
+        <form class="form-grid menu-product-form" id="itemForm">
+          <input type="hidden" name="item_id">
+          <label>Categoria<select name="category_id" class="js-category-select"></select></label>
+          <label>Nueva categoria<input name="new_category" placeholder="Crear si no existe"></label>
+          <label>Producto<input name="item_name" placeholder="Hamburguesa artesanal"></label>
+          <label>Precio<input name="price" type="text" inputmode="numeric" autocomplete="off" value="$0" placeholder="$25.000" data-currency-input></label>
+          <label>Imagen URL<input name="image_url" placeholder="https://..."></label>
+          <label>Orden<input name="sort_order" type="number" value="0"></label>
+          <label class="wide">Descripcion<textarea name="description" rows="3" placeholder="Ingredientes, tamano, notas"></textarea></label>
+          <label class="check"><input name="is_available" type="checkbox" checked> Disponible</label>
+          <button class="primary form-submit" type="submit"><i data-lucide="save"></i> Guardar producto</button>
+        </form>
+        <div class="manager-list" id="itemList"></div>
+      </section>
+      -->
+
+      <section class="inventory-section" id="inventory" data-admin-section="inventory" data-admin-only>
+        <div class="section-head inventory-heading">
+          <div>
+            <span class="eyebrow">Control inteligente</span>
+            <h2>Inventario y rentabilidad</h2>
+            <p>Consulta existencias, costos, utilidad estimada y alertas de reposicion en un solo lugar.</p>
+          </div>
+          <div class="inventory-heading-actions">
+            <span class="inventory-sync-status is-local" id="inventorySyncStatus" hidden><i data-lucide="hard-drive"></i> Respaldo local</span>
+            <button class="inventory-purchases-button" id="openPurchases" type="button"><i data-lucide="shopping-cart"></i> Compras</button>
+            <button class="primary" id="newInventoryProduct" type="button"><i data-lucide="package-plus"></i> Nuevo producto</button>
+            <button class="ghost danger-text section-reset-button" type="button" data-reset-section="inventory"><i data-lucide="trash-2"></i> Eliminar todo</button>
+          </div>
+        </div>
+
+        <div class="apps-script-setup inventory-history-sync">
+          <div>
+            <strong><i data-lucide="hard-drive"></i> Historial local protegido</strong>
+            <p>Las ventas, los movimientos y los ajustes se conservan en el historial local de este equipo.</p>
+          </div>
+          <button class="ghost" id="syncAppsScriptInventory" type="button"><i data-lucide="refresh-cw"></i> Actualizar inventario</button>
+        </div>
+
+        <div class="inventory-metrics" id="inventoryMetrics"></div>
+
+        <div class="inventory-workbench inventory-workbench-wide">
+          <article class="panel inventory-catalog">
+            <div class="inventory-toolbar">
+              <label class="inventory-search">
+                <span>Buscar producto o siglas</span>
+                <span class="inventory-search-control"><i data-lucide="search"></i><input id="inventorySearch" type="search" autocomplete="off" placeholder="Ej. cerveza o CN"></span>
+              </label>
+              <label>Estado
+                <select id="inventoryStatusFilter">
+                  <option value="all">Todos</option>
+                  <option value="ok">Existencia normal</option>
+                  <option value="low">Stock bajo</option>
+                  <option value="out">Agotados</option>
+                </select>
+              </label>
+              <label>Categoría
+                <select id="inventoryCategoryFilter">
+                  <option value="all">Todas</option>
+                </select>
+              </label>
+            </div>
+            <div class="inventory-list" id="inventoryList"></div>
+          </article>
+        </div>
+      </section>
+
+      <section class="inventory-section" id="movements" data-admin-section="movements" data-admin-only>
+        <div class="section-head inventory-heading">
+          <div>
+            <span class="eyebrow">Auditoria exacta</span>
+            <h2>Movimientos de inventario</h2>
+            <p>Entradas, salidas, productos nuevos y devoluciones con fecha, hora y responsable.</p>
+          </div>
+          <div class="inventory-heading-actions">
+            <button class="primary" id="refreshInventoryMovements" type="button"><i data-lucide="refresh-cw"></i> Actualizar</button>
+            <button class="ghost danger-text section-reset-button" type="button" data-reset-section="movements"><i data-lucide="trash-2"></i> Eliminar todos los movimientos</button>
+          </div>
+        </div>
+        <div class="movement-summary" id="movementSummary"></div>
+        <div class="panel movement-panel">
+          <div class="inventory-toolbar">
+            <label class="movement-product-field" for="movementProductToggle">Producto<span class="movement-product-picker" id="movementProductPicker">
+              <select id="movementProductFilter" class="visually-hidden" tabindex="-1" aria-hidden="true"><option value="all">Todos los productos</option></select>
+              <input type="text" id="movementProductToggle" role="combobox" aria-label="Buscar o seleccionar producto" aria-autocomplete="list" aria-expanded="false" aria-controls="movementProductOptions" aria-haspopup="listbox" autocomplete="off" placeholder="Todos los productos"><span class="movement-product-chevron" aria-hidden="true">⌄</span>
+              <span class="movement-product-options" id="movementProductOptions" role="listbox" aria-label="Productos" hidden></span>
+            </span></label>
+          </div>
+          <p class="purchase-filter-feedback" id="movementTotalsFeedback" aria-live="polite"></p>
+          <div class="movement-list" id="inventoryMovementList"></div>
+        </div>
+      </section>
+
+      <section class="income-section" id="income" data-admin-section="income" data-admin-only>
+        <div class="section-head income-heading">
+          <div>
+            <span class="eyebrow">Contabilidad inteligente</span>
+            <h2>Ventas cerradas</h2>
+            <p>Analiza lo facturado, la utilidad estimada y la distribución por medios de pago.</p>
+          </div>
+          <div class="income-heading-actions">
+            <button class="ghost" id="exportIncomeCsv" type="button"><i data-lucide="file-down"></i> Exportar PDF</button>
+            <button class="primary" id="refreshIncomeReport" type="button"><i data-lucide="refresh-cw"></i> Actualizar</button>
+            <button class="ghost danger-text section-reset-button" type="button" data-reset-section="income"><i data-lucide="trash-2"></i> Eliminar todo</button>
+          </div>
+        </div>
+
+        <div class="panel income-filter-panel">
+          <div class="income-range-presets" role="group" aria-label="Rangos rápidos">
+            <button type="button" data-income-range="today">Hoy</button>
+            <button type="button" data-income-range="yesterday">Ayer</button>
+            <button type="button" data-income-range="7days">7 días</button>
+            <button type="button" data-income-range="15days">15 días</button>
+            <button type="button" data-income-range="month">Este mes</button>
+            <button type="button" data-income-range="30days">30 días</button>
+            <button type="button" data-income-range="year">Este año</button>
+          </div>
+          <form class="income-filter-form" id="incomeFilterForm">
+            <label class="income-search">Buscar factura, mesa, producto o responsable
+              <span><i data-lucide="search"></i><input id="incomeSearch" name="query" type="search" role="combobox" aria-label="Buscar factura, mesa, producto o responsable" aria-autocomplete="list" aria-haspopup="listbox" aria-expanded="false" aria-controls="incomeProductOptions" autocomplete="off" placeholder="Ej. TN-2026, Mesa 4, cerveza..."><span class="income-product-options" id="incomeProductOptions" role="listbox" aria-label="Productos guardados" hidden></span></span>
+            </label>
+            <label>Tipo de venta
+              <select id="incomeSaleType" name="sale_type">
+                <option value="all">Todas las ventas</option>
+                <option value="walk_in">Ventas individuales</option>
+                <option value="table">Mesas</option>
+                <option value="bar">Barra</option>
+                <option value="planter">Materas</option>
+              </select>
+            </label>
+            <label>Medio de pago
+              <select id="incomePaymentMethod" name="payment_method">
+                <option value="all">Todos los medios</option>
+                <option value="cash">Efectivo</option>
+                <option value="transfer">Transferencia</option>
+                <option value="breb">Bre-B</option><option value="card">Tarjeta</option>
+                <option value="mixed">Pagos mixtos</option>
+              </select>
+            </label>
+            <label>Desde<input id="incomeDateFrom" name="date_from" type="date" required></label>
+            <label>Hasta<input id="incomeDateTo" name="date_to" type="date" required></label>
+            <button class="primary" type="submit"><i data-lucide="sliders-horizontal"></i> Aplicar cambios</button>
+          </form>
+          <div class="income-filter-summary" id="incomeFilterSummary" aria-live="polite"></div>
+        </div>
+
+        <div class="sales-shift-panel">
+          <div class="sales-shift-current">
+            <button class="sales-shift-base" id="salesShiftBase" type="button" aria-label="Ver o editar el turno y saldo base"></button>
+            <button class="sales-shift-register" id="registerSalesShift" type="button" hidden>Registrar nuevo turno</button>
+          </div>
+          <div class="sales-shift-history">
+            <label for="salesShiftHistory">Historial de turnos</label>
+            <select id="salesShiftHistory" aria-label="Elegir un turno del historial"><option value="">Elegir un día</option></select>
+            <button id="editSalesShiftHistory" type="button" disabled>Editar horario</button>
+          </div>
+        </div>
+
+        <div class="income-kpis" id="incomeKpis"></div>
+
+        <div class="income-payment-grid" id="incomePaymentBreakdown"></div>
+
+        <div class="panel income-ledger-panel">
+          <div class="section-head income-results-head">
+            <div>
+              <span class="eyebrow">Movimientos facturados</span>
+              <h2>Detalle de ventas</h2>
+            </div>
+            <span class="income-report-status" id="incomeReportStatus"><i data-lucide="loader-circle"></i> Preparando informe</span>
+          </div>
+          <div class="income-records" id="incomeRecords"></div>
+        </div>
+      </section>
+
+      <section class="panel" id="accounts" data-admin-section="accounts">
+        <div class="section-head">
+          <div>
+            <span class="eyebrow">Contabilidad</span>
+            <h2>Cuentas abiertas</h2>
+          </div>
+        </div>
+        <label class="accounts-search">Buscar mesa<span><i data-lucide="search"></i><input id="accountsSearch" type="search" placeholder="Mesa 8 o 8" autocomplete="off"></span></label>
+        <div class="accounts-panel" id="accountsPanel"></div>
+      </section>
+
+      <section class="panel tips-section" id="tips" data-admin-section="tips" data-tip-feature hidden>
+        <div class="section-head">
+          <div>
+            <span class="eyebrow">Equipo y servicio</span>
+            <h2>Propinas</h2>
+            <p>Consulta lo acumulado hoy y calcula cuánto corresponde por persona.</p>
+          </div>
+          <div class="tips-section-actions">
+            <span class="tips-live-badge"><i data-lucide="sparkles"></i> Propina activa</span>
+            <button class="ghost small tips-reset-button" id="resetTips" type="button" hidden><i data-lucide="trash-2"></i> Reiniciar</button>
+          </div>
+        </div>
+        <div class="tips-kpis" id="tipsKpis"></div>
+        <div class="tips-layout">
+          <article class="tip-split-card">
+            <span class="eyebrow">División del equipo</span>
+            <h3>Repartir propinas</h3>
+            <label>Número de personas<input id="tipSplitPeople" type="number" min="1" max="100" step="1" value="1" inputmode="numeric"></label>
+            <div class="tip-split-result" id="tipSplitResult"></div>
+          </article>
+          <article class="tips-history-card">
+            <div><span class="eyebrow">Detalle facturado</span><h3>Movimientos con propina</h3></div>
+            <div class="tips-records" id="tipsRecords"></div>
+          </article>
+        </div>
+      </section>
+
+      <section class="panel individual-sale-section" id="service" data-admin-section="service">
+        <label id="individualSaleDraftControl" hidden>Venta guardada<select id="individualSaleDraft" aria-label="Recuperar una venta guardada"></select></label>
+        <div id="individualSaleCheckout"></div>
+      </section>
+
+      <section class="panel admin-assistant-section" id="assistant" data-admin-section="assistant" data-admin-only>
+        <div class="section-head">
+          <div><span class="eyebrow">Analista del negocio</span><h2>Asistente inteligente</h2><p>Consulta ventas, productos, responsables e inventario con lenguaje natural.</p></div>
+        </div>
+        <div class="admin-ai-layout">
+          <div class="admin-ai-suggestions" id="adminAiSuggestions"></div>
+          <div class="admin-ai-chat" id="adminAiChat" aria-live="polite"></div>
+          <form class="admin-ai-form" id="adminAiForm"><input name="question" type="text" autocomplete="off" placeholder="Ej. ¿Cuantas cervezas se vendieron hoy?" required><button class="primary" type="submit"><i data-lucide="send"></i><span>Consultar</span></button></form>
+        </div>
+      </section>
+
+      <section class="panel users-section" id="users" data-admin-section="users" data-admin-only>
+        <div class="section-head">
+          <div>
+            <span class="eyebrow">Equipo</span>
+            <h2>Usuarios y meseros</h2>
+            <p>Administra las credenciales, el rol y el acceso de cada integrante.</p>
+          </div>
+          <span class="users-count-badge" id="usersCountBadge"><i data-lucide="users-round"></i> 0 usuarios</span>
+        </div>
+        <form class="user-form-card" id="userForm">
+          <input type="hidden" name="user_id">
+          <div class="user-form-heading">
+            <span class="user-form-icon"><i data-lucide="user-cog"></i></span>
+            <div><span class="eyebrow" id="userFormEyebrow">Nuevo acceso</span><h3 id="userFormTitle">Agregar integrante</h3></div>
+          </div>
+          <div class="user-form-fields">
+            <label class="user-field user-field-name"><span><i data-lucide="contact"></i> Nombre completo</span><input name="full_name" type="text" autocomplete="name" placeholder="Nombre del integrante" required></label>
+            <label class="user-field user-field-username"><span><i data-lucide="at-sign"></i> Usuario</span><input name="username" type="text" autocomplete="off" placeholder="Ej. mesero.juan" required></label>
+            <label class="user-field user-field-pin"><span><i data-lucide="key-round"></i> PIN</span><span class="user-pin-control"><input name="pin" type="password" inputmode="numeric" minlength="4" maxlength="12" pattern="[0-9]{4,12}" autocomplete="new-password" placeholder="4 a 12 dígitos"><button class="icon-btn user-pin-toggle" type="button" data-toggle-user-pin aria-label="Mostrar PIN" title="Mostrar PIN"><i data-lucide="eye-off"></i></button></span></label>
+            <label class="user-field user-field-role"><span><i data-lucide="shield-check"></i> Rol</span><select name="role"><option value="waiter">Mesero</option><option value="admin">Administrador</option><option value="boss">Jefe</option></select></label>
+          </div>
+          <div class="user-form-footer">
+            <div class="check user-active-check"><input name="is_active" type="checkbox" checked aria-label="Usuario activo"><span>Activo al guardar</span></div>
+            <button class="primary user-save-button" type="submit"><i data-lucide="user-plus"></i> <span>Guardar usuario</span></button>
+          </div>
+        </form>
+        <div class="users-list" id="usersList"></div>
+        <aside class="role-guide" data-boss-only role="note" aria-labelledby="roleGuideTitle">
+          <div class="role-guide-heading">
+            <span class="role-guide-icon"><i data-lucide="shield-question"></i></span>
+            <div><span class="eyebrow">Guía sencilla</span><h3 id="roleGuideTitle">¿Qué puede hacer cada rol?</h3><p>Elige el rol según lo que la persona necesita hacer dentro del sistema.</p></div>
+          </div>
+          <div class="role-guide-grid">
+            <article><span class="role-guide-role is-boss"><i data-lucide="crown"></i> Jefe</span><strong>Puede hacer todo</strong><p>Ve todas las secciones, crea usuarios, cambia permisos, edita y elimina información.</p></article>
+            <article><span class="role-guide-role is-admin"><i data-lucide="shield-check"></i> Administrador</span><strong>Solo entra donde el Jefe decida</strong><p>Al elegir Administrador, marca abajo las secciones permitidas. Puede trabajar en ellas, pero no puede eliminar datos ni modificar ventas cerradas.</p></article>
+            <article><span class="role-guide-role is-waiter"><i data-lucide="user-round"></i> Mesero</span><strong>Solo atiende mesas</strong><p>Puede agregar consumos, editar el producto o el precio con doble clic y confirmar la selección. No puede cobrar, cerrar cuentas ni eliminar.</p></article>
+          </div>
+          <div class="role-guide-steps"><strong>Para cambiar permisos:</strong><span>1. Pulsa el lápiz del usuario.</span><span>2. Elige Administrador.</span><span>3. Marca o desmarca sus secciones.</span><span>4. Guarda el usuario.</span></div>
+          <p class="role-guide-access"><i data-lucide="toggle-right"></i><span>El interruptor <strong>Acceso</strong> de cada tarjeta permite activar o bloquear su entrada al sistema.</span></p>
+        </aside>
+      </section>
+    </main>
+
+    <dialog class="modal" id="cashDrawerDialog">
+      <form class="modal-card" id="cashDrawerForm">
+        <div class="section-head"><div><span class="eyebrow">Caja registradora</span><h2>Configurar apertura</h2></div><button class="icon-btn" type="button" data-close-cash-drawer aria-label="Cerrar"><i data-lucide="x"></i></button></div>
+        <p>Selecciona la impresora POS a la que está conectado el cajón. Windows administra el puerto USB, de red o serie.</p>
+        <label>Impresora de recibos<select name="printer" id="cashDrawerPrinter" required></select></label>
+        <label>Salida del cajón<select name="pin"><option value="0">Pin 2 (habitual)</option><option value="1">Pin 5</option></select></label>
+        <small>Compatible con impresoras que aceptan el comando ESC/POS de apertura. Si tu cajón usa un controlador USB/OPOS propio, consulta el modelo.</small>
+        <div class="modal-actions"><button class="ghost" type="button" data-close-cash-drawer>Cancelar</button><button class="primary" type="submit">Probar y guardar</button></div>
+      </form>
+    </dialog>
+
+    <dialog class="modal" id="consumptionDialog">
+      <form class="modal-card" id="consumptionForm">
+        <input type="hidden" name="session_id">
+        <input type="hidden" name="session_item_id">
+        <input type="hidden" name="pending_table_id">
+        <input type="hidden" name="quick_checkout" value="0">
+        <div class="section-head">
+          <div>
+            <span class="eyebrow" id="consumptionEyebrow">Consumo</span>
+            <h2 id="consumptionDialogTitle">Agregar a la cuenta</h2>
+            <small class="consumption-last-added" id="consumptionLastAdded" hidden></small>
+          </div>
+          <button class="icon-btn" type="button" data-cancel-consumption aria-label="Cerrar">
+            <i data-lucide="x"></i>
+          </button>
+        </div>
+        <div class="consumption-layout" id="consumptionLayout">
+          <div class="table-consumption-preview" id="tableConsumptionPreview" hidden></div>
+          <div class="consumption-entry-panel">
+          <button class="ghost" id="viewTableConsumption" type="button" aria-controls="tableConsumptionPreview" aria-expanded="false"><i data-lucide="receipt-text"></i> Ver desglose</button>
+        <div class="table-session-actions" id="tableSessionActions" hidden>
+          <button class="ghost abono-button" id="abonoTableAccount" type="button"><i data-lucide="hand-coins"></i> Abonar</button>
+          <button class="primary" id="chargeTableAccount" type="button"><i data-lucide="badge-dollar-sign"></i> Cobrar cuenta</button>
+          <button class="ghost danger-text" id="releaseEmptyTable" type="button" hidden><i data-lucide="door-open"></i> Liberar mesa</button>
+        </div>
+        <div class="product-picker-field">
+          <label for="consumptionProductSearch">Producto</label>
+          <div class="product-combobox" id="consumptionProductCombobox">
+            <span class="product-search-control">
+              <i data-lucide="search"></i>
+              <input id="consumptionProductSearch" type="search" autocomplete="off" placeholder="Buscar por nombre o siglas (CN)" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="consumptionProductOptions">
+            </span>
+            <input name="menu_item_id" id="consumptionItem" type="hidden">
+            <!-- [html-validate-disable-next prefer-native-element] -->
+            <div class="product-combobox-options" id="consumptionProductOptions" role="listbox" hidden></div>
+          </div>
+          <small id="consumptionProductHint">Selecciona un producto del inventario o escribe un consumo personalizado.</small>
+        </div>
+        <label class="consumption-quantity">Cantidad
+          <input name="quantity" type="number" min="1" max="100" step="1" value="" inputmode="numeric" autocomplete="off" placeholder="Escribe la cantidad y presiona Enter" required>
+        </label>
+        <details class="consumption-optional" id="consumptionOptionalFields">
+          <summary><i data-lucide="sliders-horizontal"></i> Datos opcionales</summary>
+          <div class="consumption-optional-grid">
+            <label class="consumption-admin-field">Nombre personalizado<input name="item_name" type="text" placeholder="Solo si no eliges un producto"></label>
+            <label>Quién paga<input name="payer_name" type="text" placeholder="Responsable de la cuenta"></label>
+            <label class="consumption-admin-field">Precio manual<input name="unit_price" type="text" value="$0" inputmode="numeric" autocomplete="off" data-currency-input></label>
+            <label class="wide">Nota<textarea name="notes" rows="2" placeholder="Observaciones opcionales"></textarea></label>
+          </div>
+        </details>
+        <div class="consumption-selection" id="consumptionSelection" hidden>
+          <div class="consumption-selection-head"><strong>Selección actual</strong><span id="consumptionSelectionCount">0 productos</span></div>
+          <div class="consumption-selection-lines" id="consumptionSelectionLines"></div>
+          <div class="consumption-selection-total"><span>Total de la selección</span><strong id="consumptionSelectionTotal">$0</strong></div>
+          <div class="consumption-selection-price-warning" id="consumptionSelectionPriceWarning" hidden><i data-lucide="triangle-alert"></i><span>Precio ha sido editado: posible consumo para las mesas de afuera. Cuidado.</span></div>
+        </div>
+        <div class="modal-actions">
+          <button class="ghost" type="button" data-cancel-consumption>Cancelar</button>
+          <button class="ghost" id="consumptionQueueButton" type="button"><i data-lucide="list-plus"></i> Añadir a selección</button>
+          <button class="primary" id="consumptionSubmitButton" type="submit"><i data-lucide="check"></i> <span>Confirmar selección</span></button>
+        </div>
+          </div>
+        </div>
+      </form>
+    </dialog>
+
+    <dialog class="modal account-detail-modal" id="accountDetailDialog">
+      <article class="modal-card account-detail-card" id="accountDetailContent"></article>
+    </dialog>
+
+    <dialog class="modal" id="stockWarningDialog">
+      <form class="modal-card stock-warning-card" method="dialog">
+        <div class="stock-warning-icon"><i data-lucide="triangle-alert"></i></div>
+        <div>
+          <span class="eyebrow">Control de inventario</span>
+          <h2 id="stockWarningTitle">Stock bajo</h2>
+          <p id="stockWarningMessage"></p>
+        </div>
+        <div class="stock-warning-values">
+          <span><small>Existencia actual</small><strong id="stockWarningCurrent">0</strong></span>
+          <span><small>Este consumo descuenta</small><strong id="stockWarningRequested">0</strong></span>
+          <span><small>Existencia restante</small><strong id="stockWarningRemaining">0</strong></span>
+        </div>
+        <div class="modal-actions">
+          <button class="ghost" id="stockWarningCancel" type="submit" value="cancel">Cancelar</button>
+          <button class="primary" id="stockWarningConfirm" type="submit" value="confirm">Agregar de todas formas</button>
+        </div>
+      </form>
+    </dialog>
+
+    <dialog class="modal" id="abonoDialog"><form class="modal-card" id="abonoForm">
+      <input name="session_id" type="hidden"><div class="section-head"><div><span class="eyebrow">Pago parcial</span><h2 id="abonoTitle">Abonar</h2><p id="abonoBalance"></p></div><button class="icon-btn" type="button" data-close-dialog aria-label="Cerrar"><i data-lucide="x"></i></button></div>
+      <label>Valor del abono<input name="amount" type="text" inputmode="numeric" data-currency-input autocomplete="off" required></label>
+      <label>Medio de pago<select name="payment_method"><option value="cash">Efectivo</option><option value="transfer">Transferencia</option><option value="breb">Bre-B</option></select></label>
+      <label>Referencia (opcional)<input name="reference" type="text" maxlength="100"></label>
+      <p>El abono reduce el saldo y deja fecha y hora en el desglose. La cuenta continúa abierta.</p>
+      <div class="modal-actions"><button class="ghost" type="button" data-close-dialog>Cancelar</button><button class="primary" type="submit">Confirmar abono</button></div>
+    </form></dialog>
+
+    <dialog class="modal payment-modal" id="paymentDialog">
+      <form class="modal-card payment-card" id="paymentForm">
+        <input type="hidden" name="session_id">
+        <div class="section-head">
+          <div>
+            <span class="eyebrow">Caja y facturacion</span>
+            <h2 id="paymentDialogTitle">Cobrar mesa</h2>
+          </div>
+          <button class="icon-btn" type="button" data-cancel-payment aria-label="Cerrar"><i data-lucide="x"></i></button>
+        </div>
+
+        <p id="paymentAbonoSummary" class="account-abono-summary"></p>
+        <div class="payment-summary">
+          <span id="paymentTableLabel">Mesa</span>
+          <strong id="paymentTotal">$0</strong>
+          <small id="paymentTotalHint">El total se valida antes de cerrar la cuenta.</small>
+        </div>
+
+        <fieldset class="payment-tip-choice" id="paymentTipChoice" hidden>
+          <legend>¿Cómo desea pagar el cliente?</legend>
+          <label class="payment-tip-option"><input type="radio" name="tip_choice" value="without"><span><i data-lucide="receipt"></i><strong>Sin propina</strong><small id="paymentWithoutTipAmount">Total consumo</small></span></label>
+          <label class="payment-tip-option"><input type="radio" name="tip_choice" value="with"><span><i data-lucide="hand-coins"></i><strong id="paymentWithTipLabel">Con propina</strong><small id="paymentWithTipAmount">Propina voluntaria</small></span></label>
+          <label class="payment-tip-manual"><span><i data-lucide="banknote"></i> Propina en pesos (opcional)</span><input name="tip_amount" type="text" value="$0" inputmode="numeric" autocomplete="off" data-currency-input><small>Escribe el valor que deja el cliente para reemplazar la sugerencia.</small></label>
+        </fieldset>
+
+        <div class="barcode-sale-entry" id="barcodeSaleEntry" hidden>
+          <label>Código de barras<input id="barcodeSaleInput" type="text" maxlength="80" autocomplete="off" placeholder="Escanea el código del producto" aria-describedby="barcodeSaleStatus"></label>
+          <small id="barcodeSaleStatus" role="status" aria-live="polite"></small>
+        </div>
+        <div class="payment-sale-lines" id="paymentSaleLines"></div>
+        <button class="ghost payment-add-item" id="paymentAddItem" type="button" hidden><i data-lucide="plus"></i> Agregar otro producto</button>
+
+        <fieldset class="payment-methods">
+          <legend>Forma de pago</legend>
+          <label><input type="radio" name="payment_method" value="cash" checked><span><i data-lucide="banknote"></i>Efectivo</span></label>
+          <label><input type="radio" name="payment_method" value="transfer"><span><i data-lucide="landmark"></i>Transferencia</span></label>
+          <label><input type="radio" name="payment_method" value="breb"><span><i data-lucide="scan-line"></i>Bre-B</span></label>
+          <label><input type="radio" name="payment_method" value="card"><span><i data-lucide="credit-card"></i>Tarjeta</span></label>
+          <label><input type="radio" name="payment_method" value="mixed"><span><i data-lucide="split"></i>Mixto</span></label>
+        </fieldset>
+
+        <div class="cash-received" id="cashReceivedFields">
+          <label>Dinero recibido<input name="cash_received" type="text" value="$0" inputmode="numeric" autocomplete="off" data-currency-input></label>
+          <div class="cash-change" id="cashChange" role="status" aria-live="polite" aria-atomic="true"><span>Vueltas / cambio</span><strong>$0</strong><small>Ingresa el dinero que entrega el cliente.</small></div>
+        </div>
+
+        <div class="mixed-payment" id="mixedPaymentFields" hidden>
+          <div class="mixed-payment-head">
+            <strong>Distribuir el pago</strong>
+            <span>Al escribir un valor, el otro se calcula automaticamente.</span>
+          </div>
+          <label>Primer medio
+            <select name="mixed_method_one">
+              <option value="cash">Efectivo</option>
+              <option value="transfer">Transferencia</option>
+              <option value="breb">Bre-B</option><option value="card">Tarjeta</option>
+            </select>
+          </label>
+          <label>Valor<input name="mixed_amount_one" type="text" value="$0" inputmode="numeric" autocomplete="off" data-currency-input></label>
+          <label>Segundo medio
+            <select name="mixed_method_two">
+              <option value="transfer">Transferencia</option>
+              <option value="breb">Bre-B</option><option value="card">Tarjeta</option>
+              <option value="cash">Efectivo</option>
+            </select>
+          </label>
+          <label>Valor<input name="mixed_amount_two" type="text" value="$0" inputmode="numeric" autocomplete="off" data-currency-input></label>
+          <div class="payment-balance wide" id="paymentBalance"></div>
+        </div>
+
+        <label>Referencia o nota (opcional)<input name="payment_reference" type="text" maxlength="100" placeholder="Ultimos 4 digitos, comprobante, observacion..."></label>
+        <div class="modal-actions payment-actions">
+          <button class="ghost" type="button" data-cancel-payment>Cancelar</button>
+          <button class="ghost payment-preview-print" type="button" id="paymentPrintPreview"><i data-lucide="printer"></i> Imprimir pre-cuenta</button>
+          <button class="ghost" type="submit" name="receipt_action" value="save"><i data-lucide="badge-check"></i> Cobrar sin imprimir</button>
+          <button class="primary" type="submit" name="receipt_action" value="print"><i data-lucide="printer"></i> Cobrar e imprimir</button>
+        </div>
+      </form>
+    </dialog>
+
+    <dialog class="modal receipt-result-modal" id="receiptResultDialog">
+      <div class="modal-card receipt-result-card">
+        <span class="receipt-result-icon"><i data-lucide="badge-check"></i></span>
+        <div><span class="eyebrow">Pago confirmado</span><h2 id="receiptResultTitle">Factura generada</h2><p id="receiptResultMessage"></p></div>
+        <div class="receipt-result-actions">
+          <button class="ghost" type="button" data-close-receipt-result>Cerrar</button>
+          <button class="primary" id="receiptPrintButton" type="button" title="Clic para imprimir. Clic derecho: impresión rápida"><i data-lucide="printer"></i> Imprimir factura</button>
+        </div>
+        <small class="receipt-print-hint"><i data-lucide="mouse-pointer-click"></i> También puedes hacer clic derecho únicamente sobre “Imprimir factura” como acceso rápido.</small>
+      </div>
+    </dialog>
+
+    <dialog class="modal inventory-product-modal" id="inventoryDialog">
+      <form class="modal-card inventory-editor" id="inventoryForm">
+        <input type="hidden" name="product_id">
+        <div class="section-head"><div><span class="eyebrow">Ficha de producto</span><h2 id="inventoryFormTitle">Agregar producto</h2></div><button class="icon-btn" type="button" data-close-dialog aria-label="Cerrar"><i data-lucide="x"></i></button></div>
+        <div class="inventory-form">
+          <label class="wide">Producto<input name="product_name" type="text" maxlength="100" placeholder="Ej. Cerveza Nacional" required></label>
+          <label>Siglas<input name="product_code" type="text" maxlength="12" placeholder="Se generan: CN"></label>
+          <label>Código de barras<input name="barcode" type="text" maxlength="80" autocomplete="off" placeholder="Escanea aquí el producto"></label>
+          <label>Categoria<select name="category_id" class="js-category-select"><option value="">Elegir categoria</option></select></label>
+          <label class="wide">Nueva categoria<input name="new_category" type="text" maxlength="60" list="inventoryCategoryPresets" placeholder="Snack, Bebidas, Medicina u Otros"></label>
+          <datalist id="inventoryCategoryPresets"><option value="Snack"></option><option value="Bebidas"></option><option value="Medicina"></option><option value="Otros"></option></datalist>
+          <label>Costo unitario<input name="cost_price" type="text" value="$0" inputmode="numeric" autocomplete="off" data-currency-input></label>
+          <label>Precio de venta<input name="sale_price" type="text" value="$0" inputmode="numeric" autocomplete="off" data-currency-input required></label>
+          <label>Existencia actual<input name="stock" type="number" min="0" step="0.01" value="" inputmode="decimal" placeholder="Escribe la existencia"></label>
+          <label>Stock minimo<input name="min_stock" type="number" min="0" step="0.01" value="5" inputmode="decimal"></label>
+          <label>Unidad<select name="unit"><option value="unidad">Unidad</option><option value="botella">Botella</option><option value="lata">Lata</option><option value="paquete">Paquete</option><option value="porcion">Porcion</option></select></label>
+          <div class="check inventory-availability"><input name="is_available" type="checkbox" checked aria-label="Disponible para vender"><span>Disponible para vender</span></div>
+          <div class="inventory-live-calculation wide" id="inventoryLiveCalculation" aria-live="polite"></div>
+          <div class="inventory-form-actions wide"><button class="ghost" id="cancelInventoryEdit" type="button">Cancelar</button><button class="primary" type="submit"><i data-lucide="save"></i> Guardar producto</button></div>
+        </div>
+      </form>
+    </dialog>
+
+    <dialog class="modal inventory-adjust-modal" id="inventoryAdjustDialog">
+      <form class="modal-card" id="inventoryAdjustForm">
+        <input type="hidden" name="product_id">
+        <div class="section-head"><div><span class="eyebrow">Corregir existencia</span><h2 id="inventoryAdjustTitle">Ajustar unidades</h2><p id="inventoryAdjustCurrent"></p></div><button class="icon-btn" type="button" data-close-dialog aria-label="Cerrar"><i data-lucide="x"></i></button></div>
+        <fieldset class="inventory-adjust-options">
+          <label><input type="radio" name="operation" value="add" checked><span><i data-lucide="plus"></i><strong>Sumar</strong><small>Agregar unidades</small></span></label>
+          <label><input type="radio" name="operation" value="subtract"><span><i data-lucide="minus"></i><strong>Restar</strong><small>Quitar unidades</small></span></label>
+        </fieldset>
+        <label>¿Cuántas unidades?<input name="quantity" type="number" min="0.01" step="0.01" value="1" inputmode="decimal" required></label>
+        <div class="inventory-adjust-result" id="inventoryAdjustResult"></div>
+        <div class="modal-actions"><button class="ghost" type="button" data-close-dialog>Cancelar</button><button class="primary" type="submit"><i data-lucide="check"></i> Guardar existencia</button></div>
+      </form>
+    </dialog>
+
+    <dialog class="modal purchase-history-modal" id="purchaseHistoryDialog">
+      <div class="modal-card purchase-history-card">
+        <div class="section-head purchase-history-head">
+          <div><span class="eyebrow">Inversi&oacute;n en inventario</span><h2>Compras</h2><p>Consulta cu&aacute;ntas unidades agregaste, su costo y el total invertido en cada registro.</p></div>
+          <div class="purchase-history-head-actions"><button class="ghost" id="exportPurchasesPdf" type="button"><i data-lucide="file-down"></i> Descargar PDF</button><button class="ghost danger-text" id="clearPurchaseHistory" type="button"><i data-lucide="trash-2"></i> Eliminar todo</button><button class="icon-btn" type="button" data-close-dialog aria-label="Cerrar compras"><i data-lucide="x"></i></button></div>
+        </div>
+        <form class="purchase-filters" id="purchaseFilters">
+          <label class="purchase-search">Buscar
+            <span class="inventory-search-control"><i data-lucide="search"></i><input id="purchaseSearch" type="search" autocomplete="off" placeholder="Producto, siglas o responsable"></span>
+          </label>
+          <label>Producto
+            <select id="purchaseProductFilter"><option value="all">Todos los productos</option></select>
+          </label>
+          <label>Desde<input id="purchaseDateFrom" type="date"></label>
+          <label>Hasta<input id="purchaseDateTo" type="date"></label>
+          <button class="ghost purchase-clear-filters" id="clearPurchaseFilters" type="button"><i data-lucide="rotate-ccw"></i> Limpiar</button>
+        </form>
+        <p class="purchase-filter-feedback" id="purchaseFilterFeedback" aria-live="polite"></p>
+        <div class="purchase-summary" id="purchaseSummary" aria-live="polite"></div>
+        <div class="purchase-history-list" id="purchaseHistoryList"></div>
+      </div>
+    </dialog>
+
+    <dialog class="modal zero-profit-modal" id="zeroProfitDialog">
+      <form class="modal-card zero-profit-card" method="dialog">
+        <span class="zero-profit-icon"><i data-lucide="circle-alert"></i></span>
+        <div><span class="eyebrow">Ojo con este producto</span><h2>No te dejará ganancia</h2><p>El precio de venta es igual al costo. Si lo vendes así, recuperarás lo invertido, pero no ganarás dinero.</p></div>
+        <div class="modal-actions"><button class="ghost" type="submit" value="cancel">Volver a revisar</button><button class="danger-button" type="submit" value="confirm">Guardar de todas formas</button></div>
+      </form>
+    </dialog>
+
+    <dialog class="modal move-table-modal" id="moveTableDialog">
+      <form class="modal-card" id="moveTableForm">
+        <input type="hidden" name="session_id">
+        <div class="section-head"><div><span class="eyebrow">Organizar salon</span><h2>Cambiar cuenta de mesa</h2><p id="moveTableHint">Selecciona la nueva mesa.</p></div><button class="icon-btn" type="button" data-close-dialog aria-label="Cerrar"><i data-lucide="x"></i></button></div>
+        <div class="move-table-options" id="moveTableOptions"></div>
+        <div class="modal-actions"><button class="ghost" type="button" data-close-dialog>Cancelar</button><button class="primary" type="submit"><i data-lucide="replace"></i> Cambiar mesa</button></div>
+      </form>
+    </dialog>
+
+    <dialog class="modal" id="alarmConfirmDialog">
+      <form class="modal-card confirm-card" method="dialog"><span class="confirm-icon"><i data-lucide="volume-x"></i></span><div><span class="eyebrow">Alarma del equipo</span><h2>¿Desactivar la alarma?</h2><p>Dejaras de oir los llamados y avisos por voz hasta volver a activarla.</p></div><div class="modal-actions"><button class="ghost" type="submit" value="cancel">Mantener activa</button><button class="danger-button" type="submit" value="confirm">Si, desactivar</button></div></form>
+    </dialog>
+
+    <section class="admin-chat-dock" id="adminChatDock" aria-label="Chats activos" aria-live="polite"></section>
+
+    <dialog class="modal sales-shift-modal" id="salesShiftDialog" aria-labelledby="salesShiftTitle">
+      <form class="modal-card sales-shift-card" id="salesShiftForm">
+        <div class="section-head"><div><span class="eyebrow">Caja compartida</span><h2 id="salesShiftTitle">Turno y saldo base</h2></div><button class="icon-btn" type="button" data-close-dialog aria-label="Cerrar"><i data-lucide="x"></i></button></div>
+        <div class="sales-shift-row">
+          <label>Fecha del turno<input name="date" type="date" required></label>
+          <label>Operación<select name="action"><option value="new">Abrir nuevo turno</option><option value="replace">Actualizar base</option><option value="add">Agregar base</option><option value="edit">Corregir fecha y horario</option></select></label>
+        </div>
+        <label><span id="salesShiftAmountLabel">Saldo base inicial</span><input class="sales-shift-amount" name="amount" type="text" inputmode="numeric" data-currency-input autocomplete="off" value="0" required></label>
+        <div class="sales-shift-hours">
+          <label>Hora de inicio<span><input name="start_time" type="text" inputmode="numeric" placeholder="Hora" maxlength="5" autocomplete="off" required aria-label="Hora de inicio"><select name="start_period" aria-label="AM o PM del inicio"><option>AM</option><option selected>PM</option></select></span></label>
+          <label>Hora de cierre<span><input name="end_time" type="text" inputmode="numeric" placeholder="Hora" maxlength="5" autocomplete="off" required aria-label="Hora de cierre"><select name="end_period" aria-label="AM o PM del cierre"><option selected>AM</option><option>PM</option></select></span></label>
+        </div>
+        <p class="sales-shift-hint" id="salesShiftHint">Si el cierre es anterior al inicio, termina al día siguiente. Horario de Colombia.</p>
+        <p class="sales-shift-error" id="salesShiftError" role="alert"></p>
+        <div class="modal-actions sales-shift-actions"><button class="sales-shift-action" type="button" data-close-dialog>Cancelar</button><button class="sales-shift-action" type="submit"><i data-lucide="save"></i> Guardar</button></div>
+      </form>
+    </dialog>
+
+    <dialog class="modal income-edit-modal" id="incomeEditDialog">
+      <form class="modal-card" id="incomeEditForm">
+        <input type="hidden" name="sale_id">
+        <div class="section-head"><div><span class="eyebrow">Correccion auditada</span><h2>Editar venta cerrada</h2></div><button class="icon-btn" type="button" data-close-dialog aria-label="Cerrar"><i data-lucide="x"></i></button></div>
+        <div class="form-grid"><label>Origen / mesa<input name="table" type="text" maxlength="80" required></label><label>Responsable<input name="payer" type="text" maxlength="100"></label><label>Vendido por<input name="waiter" type="text" maxlength="100"></label><label>Fecha y hora<input name="date" type="datetime-local" required></label><label>Medio de pago<select name="payment_method"><option value="cash">Efectivo</option><option value="transfer">Transferencia</option><option value="breb">Bre-B</option><option value="card">Tarjeta</option><option value="mixed">Mixto</option></select></label><label>Referencia<input name="reference" type="text" maxlength="100"></label></div>
+        <div class="income-edit-payments" id="incomeEditPayments" hidden>
+          <strong>Distribución del pago mixto</strong>
+          <label>Efectivo<input name="edit_payment_cash" type="text" inputmode="numeric" data-currency-input value="$0" disabled></label>
+          <label>Transferencia<input name="edit_payment_transfer" type="text" inputmode="numeric" data-currency-input value="$0" disabled></label>
+          <label>Tarjeta<input name="edit_payment_card" type="text" inputmode="numeric" data-currency-input value="$0" disabled></label>
+          <label>Bre-B<input name="edit_payment_breb" type="text" inputmode="numeric" data-currency-input value="$0" disabled></label>
+          <small id="incomeEditPaymentBalance" role="status" aria-live="polite"></small>
+        </div>
+        <div class="income-edit-lines" id="incomeEditLines"></div>
+        <div class="modal-actions"><button class="ghost" type="button" data-close-dialog>Cancelar</button><button class="primary" type="submit"><i data-lucide="save"></i> Guardar correccion</button></div>
+      </form>
+    </dialog>
+
+    <dialog class="modal" id="deleteIncomeDialog">
+      <form class="modal-card confirm-card" id="deleteIncomeForm">
+        <input type="hidden" name="sale_id">
+        <span class="confirm-icon danger"><i data-lucide="trash-2"></i></span>
+        <div><span class="eyebrow">Eliminar venta</span><h2 id="deleteIncomeTitle">¿Eliminar esta venta?</h2><p id="deleteIncomeMessage">Se borrará del historial y las unidades vendidas volverán al inventario.</p></div>
+        <div class="modal-actions"><button class="ghost" type="button" data-close-dialog>Conservar venta</button><button class="danger-button" type="submit"><i data-lucide="trash-2"></i> Sí, eliminar esta venta</button></div>
+      </form>
+    </dialog>
+
+    <dialog class="modal" id="actionConfirmDialog">
+      <form class="modal-card confirm-card" method="dialog">
+        <span class="confirm-icon danger"><i data-lucide="triangle-alert"></i></span>
+        <div><span class="eyebrow" id="actionConfirmEyebrow">Confirmación</span><h2 id="actionConfirmTitle">¿Continuar?</h2><p id="actionConfirmMessage"></p></div>
+        <div class="modal-actions"><button class="ghost" type="submit" value="cancel" id="actionConfirmCancel">Cancelar</button><button class="danger-button" type="submit" value="confirm" id="actionConfirmAccept">Sí, continuar</button></div>
+      </form>
+    </dialog>
+
+    <script defer src="vendor/lucide.min.js"></script>
+    <script defer src="vendor/qrcode.min.js"></script>
+    <script defer src="vendor/jspdf.umd.min.js"></script>
+    <script defer src="sales-shift.js?v=20261027-today-shift-v2"></script>
+    <script defer src="menu-cards.js?v=20261019-visual-details-v1"></script>
+    <script defer src="offline-login-reset.js?v=20261212-sync-guard-v1"></script>
+    <script defer src="app.js?v=20261222-checkout-focus-v1"></script>
+  </body>
+</html>
